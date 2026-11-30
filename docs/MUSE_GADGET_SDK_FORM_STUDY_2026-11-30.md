@@ -334,3 +334,22 @@ print(f'unmatched: {len(unmatched)}')            # 0
 | `764997e7` | 2026-11-26 | authored | `.gitignore` user-data guard block, 26 insertions |
 
 *End of study. Determination: RE-IMPORT the new form, per §11, by the road in §12.*
+
+
+---
+
+## Execution record — re-import completed (2026-11-30)
+
+The determination in §11 was executed by the road in §12, with the study commit itself also preserved on the new line.
+
+- **Archive tag:** `archive/old-form-2026-11-30` → `4c05ba80906df0a57c8d41b42a71256f819b2e92` (the fork's pre-re-import `main`, including the study commit). The tag was pushed and verified at the remote before any force operation.
+- **New-form base:** `upstream/main` re-fetched immediately before execution and confirmed still at `11995aabfb415dd3818a0ab62234b8e0b6da4c46`; no drift.
+- **Replayed house commits on the new line, in order:**
+  - `01466502` — replay of `f3496f9e` (the three orientation Markdown files).
+  - `4e9da0f2` — replay of `764997e7` (the 26-line `.gitignore` user-data guard block).
+  - `2125b377` — replay of `4c05ba80` (this study).
+- **Replay verification:** the three orientation files and this study file are byte-for-byte identical to the archived versions (SHA-256 checked); the 26-line guard block is present as one contiguous block in the new `.gitignore`; the complete diff from `upstream/main` is exactly five paths — the three orientation files, `.gitignore`, and this study — with no other changes.
+- **Gate re-run on the re-imported tree:** fresh virtual environment; `pip install pytest .` in `linux/`, then `python -m pytest -q`: **1,486 passed, 5 skipped**, exit 0 — exactly the study's new-form result, no difference to verdict.
+- **Re-import push:** one `git push --force-with-lease` of `main`, leased against the archived head `4c05ba80`; `git ls-remote origin refs/heads/main` verified equal to the re-imported local head `2125b377c8b017a914e5e76417847bb55deb0eeb` immediately after the push, with a clean tree.
+
+*This execution record is appended as a follow-on commit on the new line.*
