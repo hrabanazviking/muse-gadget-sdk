@@ -24,7 +24,8 @@
 #include "device_key.h"
 
 // Persistent key/value config stored in NVS.
-// Setup keys: ssid, password, wifi_channel, wifi_others, wifi_hidden, wifi_proxy (see
+// Setup keys: ssid, password, wifi_auth, wifi_channel, wifi_others, wifi_hidden,
+// wifi_proxy and a Wi-Fi trial's wifi_trial, wifi_trial_f, wifi_trial_o (see
 // wifi_known.h), access_token, refresh_token, vm_url, username, api_url,
 // api_url_v2, noise_host, setup_complete, and on gadgets setup_wifi
 // ("skipped" after token-only setup) and mg_proof_k (the token proof key,
@@ -44,6 +45,11 @@
 // config_erase_face() (a completed Link setup, the console's face.erase).
 #define CONFIG_STORE_FACE_NS "mg_face"
 bool config_erase_face(void);
+
+// True for a key this store keeps in its namespace: the pairing and its re-provisioning journal, the setup marker, the
+// reset's intent, Wi-Fi and the device key. Each scope of an unpair or reset erases these in its own order; an owner
+// change's sweep of the namespace (owner_data_forget_late()) leaves them, and erases every other key there.
+bool config_store_owns(const char *key);
 
 typedef enum {
     CONFIG_KEY_LOOKUP_ERROR = -1,

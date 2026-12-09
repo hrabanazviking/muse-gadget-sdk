@@ -37,6 +37,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "vm_api.h"
+#include "wifi_known_auth.h"
 
 #define CHECK(cond, ...) do {                                                \
     if (!(cond)) {                                                           \
@@ -85,8 +86,10 @@ esp_err_t nvs_open(const char *ns, nvs_open_mode_t mode, nvs_handle_t *out) {
     (void)ns; (void)mode; *out = 1; return ESP_OK;
 }
 void nvs_close(nvs_handle_t h) { (void)h; }
+static const char *s_read_fails;   // reading this key fails: it's there, but can't be read
 esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *len) {
     (void)h;
+    if (s_read_fails && !strcmp(key, s_read_fails)) return ESP_FAIL;
     int i = nvs_find(key);
     if (i < 0) return ESP_ERR_NVS_NOT_FOUND;
     size_t need = strlen(s_nvs[i].value) + 1;
@@ -352,49 +355,56 @@ static const char *s_setup_stage = "idle";
 // harness checks.
 static void pair_lock_take(void) {}
 static void pair_lock_give(void) {}
-// The passcode and face go once the pairing's erase is verified (passcode_forget in app.c; the record's own erase
-// is owner_data_forget_lock, tests/test_owner_data.py): counted here.
+// The passcode, face and the rest of the owner wipe's late part go once the pairing's erase is verified
+// (passcode_forget in app.c; their erase is owner_data_forget_late, tests/test_owner_data.py): counted here.
 static int s_passcode_forgets;
 static bool passcode_forget(const char *why) { (void)why; s_passcode_forgets++; return true; }
-// Every unpair and reset also clears the bonded phones and the Muse server, VM and device token set by
-// hand (forget_owner_links in app.c, its own test test_link_reset_forgets_pairings.py): counted here.
+// Every unpair and reset also clears the bonded phones and what the owner left in RAM (forget_owner_live in app.c,
+// its own test test_link_reset_forgets_pairings.py): counted here.
 static int s_owner_forgets;
-static bool forget_owner_links(void) { s_owner_forgets++; return true; }
-// Muse's own Wi-Fi copy, with a reset that forgets Wi-Fi (its erase: tests/test_owner_data.py): counted here.
+static bool forget_owner_live(bool keep_phone) { CHECK(!keep_phone, "an unpair kept a phone"); s_owner_forgets++; return true; }
+// And the owner's settings, apps, files and clips on every build (main/owner_data.c, its own test
+// test_owner_data.py): asked for before the pairing's erase, so a power cut between them still wipes them, and again
+// once the old session is gone, so nothing it asked for meanwhile stays. With the Wi-Fi copies only on a reset that
+// forgets Wi-Fi (counted).
 static int s_wifi_copy_forgets;
-static bool owner_data_forget_wifi(void) { s_wifi_copy_forgets++; return true; }
-// And the owner's apps, files and clips on every build (main/owner_data.c, its own test test_owner_data.py): asked
-// for before the pairing's erase, so a power cut between them still wipes them, and again once the old session is
-// gone, so nothing it asked for meanwhile stays.
 static int s_owner_wipes;
 static bool s_wipe_asked_paired;       /* the first since the counters were reset: the pairing still there */
 static bool s_wipe_after_disconnect;   /* the last: the old session gone */
 static bool s_wipe_unrecorded;         /* its NVS mark can't be written (NVS broken) */
 static bool s_wipe_needs_room;         /* NVS full until the pairing's credentials free their entries */
 static bool s_wipe_full;               /* NVS full whatever goes */
-static bool owner_data_forget(const char *why) {
+static bool owner_data_forget(const char *why, bool forget_wifi) {
     (void)why;
+    s_wifi_copy_forgets += forget_wifi;
     if (!s_owner_wipes++) s_wipe_asked_paired = has("refresh_token");
     s_wipe_after_disconnect = s_disconnects > 0;
     return !s_wipe_unrecorded && !s_wipe_full && !(s_wipe_needs_room && has("refresh_token"));
 }
+// The late part once more after the old session is gone (finish_setup_reset_with_gate_held()).
+static bool s_late_after_disconnect;
+static bool owner_data_forget_late(bool bonds) { s_late_after_disconnect = bonds && s_disconnects > 0; return true; }
 static bool owner_data_short_of_room(void) { return s_wipe_full || (s_wipe_needs_room && has("refresh_token")); }
-// The avatar had the last owner's files mounted at the wipe: they go at the next boot (owner_data.h).
-static bool s_restart_owed;
-static bool owner_data_restart_owed(void) { return s_restart_owed; }
-// A first Link setup on a Muse build forgets what was set by hand before it (owner_change_forget in app.c, its
-// own test test_link_reset_forgets_pairings.py): here the hand-set Muse account is the "hand_token" key.
+// Any forget this run: a restart before a new owner (owner_data.h).
+static bool owner_data_restart_owed(void) { return s_owner_wipes > 0; }
+// A late part a power cut stopped once the pairing had gone (owner_data_late_owed()).
+static bool s_late_owed;
+static bool owner_data_late_owed(void) { return s_late_owed; }
+// A first Link setup forgets what was set by hand before it, on every image (owner_change_forget in app.c, its own
+// test test_link_reset_forgets_pairings.py): here the hand-set Muse account is the "hand_token" key. On the Wi-Fi
+// build, once the setup's Wi-Fi is saved and before its tokens are, and no owner before it owes a restart.
 static int s_first_setup_forgets;
 static bool s_owner_forget_fails;
-#if CONFIG_MUSE_ENABLED
-static bool owner_change_forget(const char *why, bool keep_phone) {
-    (void)why; CHECK(keep_phone, "a first setup dropped the setting-up phone's bond"); s_first_setup_forgets++;
+static bool owner_change_forget(const char *why, bool keep_phone, bool owned) {
+    (void)why;
+    CHECK(keep_phone && !owned, "a first setup dropped the setting-up phone's bond, or took it for an owner's");
+    CHECK(has("ssid") && !has("access_token") && !has("refresh_token"), "forgot before the Wi-Fi or after the tokens");
+    s_first_setup_forgets++;
     if (s_owner_forget_fails) return false;
     int i = nvs_find("hand_token");
     if (i >= 0) s_nvs[i].used = false;
     return true;
 }
-#endif
 
 // on_provision's surroundings: the Wi-Fi join, the update, the restart and the
 // pairing status the phone gets.
@@ -403,11 +413,22 @@ static bool owner_change_forget(const char *why, bool keep_phone) {
 static bool provision_gate_take(void) { return operation_gate_take(0, "BLE provision"); }
 #define MUSE_RESTART_SETUP 4
 typedef struct network_proxy_config network_proxy_config_t;
-static bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms) {
-    (void)ssid; (void)password; (void)timeout_ms; return true;
+static bool wifi_mgr_connect(const char *ssid, const char *password, wifi_known_auth_t auth, int timeout_ms) {
+    (void)ssid; (void)password; (void)auth; (void)timeout_ms; return true;
 }
+static const char *wifi_mgr_last_join_failure(void) { return ""; }
 static void ui_set_wifi(const char *ssid) { (void)ssid; }
-static bool wifi_mgr_network_open(const char *ssid) { (void)ssid; return true; }   // its own test: test_link_open_wifi_setup
+// The network's kind and the trial: their own tests (test_link_open_wifi_setup, test_link_wifi_known).
+#define WIFI_KNOWN_SSID_MAX 32
+static wifi_known_auth_t wifi_mgr_network_auth(const char *ssid) { (void)ssid; return WIFI_KNOWN_AUTH_OPEN; }
+static bool wifi_known_lookup(const char *ssid, bool *found, wifi_known_auth_t *auth) {
+    (void)ssid; *found = false; *auth = WIFI_KNOWN_AUTH_UNKNOWN; return true;
+}
+int64_t vm_api_last_request_us(void) { return 0; }
+static bool wifi_mgr_joins(wifi_known_auth_t auth) { return auth != WIFI_KNOWN_AUTH_UNKNOWN && auth != WIFI_KNOWN_AUTH_UNSUPPORTED; }
+static bool wifi_known_trial_ssid(char *ssid, size_t cap) { (void)ssid; (void)cap; return false; }
+static bool wifi_known_trial_rename(const char *ssid) { (void)ssid; return true; }
+int64_t vm_api_last_answer_us(void) { return 0; }
 static void wifi_mgr_disconnect(void) {}
 static atomic_bool s_link_wifi_left;
 // The saved networks (app.c save_setup_wifi()): the network the setup joined is saved, and put back as it was if the
@@ -419,9 +440,10 @@ static void put_saved(const char *key, const char *value, bool had) {
     if (had) nvs_put(key, value);
     else if (nvs_find(key) >= 0) s_nvs[nvs_find(key)].used = false;
 }
-static bool save_setup_wifi(const char *ssid, const char *password, const network_proxy_config_t *proxy,
-                            wifi_known_list_t **before) {
-    (void)proxy;
+static bool save_setup_wifi(const char *ssid, const char *password, wifi_known_auth_t auth,
+                            const network_proxy_config_t *proxy, wifi_known_list_t **before, bool *on_trial) {
+    (void)proxy; (void)auth;
+    *on_trial = true;
     int i = nvs_find("ssid"), j = nvs_find("password");
     s_wifi_before.had = i >= 0;
     snprintf(s_wifi_before.ssid, sizeof(s_wifi_before.ssid), "%s", i >= 0 ? s_nvs[i].value : "");
@@ -432,12 +454,20 @@ static bool save_setup_wifi(const char *ssid, const char *password, const networ
     return true;
 }
 static void wifi_known_drop(wifi_known_list_t *list) { (void)list; }
-static void put_back_setup_wifi(wifi_known_list_t **before) {
+static bool wifi_known_trial_end(void) { return true; }
+static void give_back_trial(const char *prior) { (void)(prior[0] ? wifi_known_trial_rename(prior) : wifi_known_trial_end()); }
+static void commit_setup_wifi(wifi_known_list_t **before, bool checked) {
+    (void)checked;
+    wifi_known_drop(*before);
+    *before = NULL;
+}
+static bool put_back_setup_wifi(wifi_known_list_t **before) {
     if (*before) {
         put_saved("ssid", (*before)->ssid, (*before)->had);
         put_saved("password", (*before)->password, (*before)->had);
     }
     *before = NULL;
+    return true;
 }
 static void network_proxy_set_active(const network_proxy_config_t *proxy) { (void)proxy; }
 // An update the setup asked for starts here; it restarts the device before the commit.
@@ -463,8 +493,9 @@ static void ble_server_send_pairing_status(const char *status, uint32_t session_
     }
 }
 static bool setup_wipe_to_clean(setup_reset_scope_t scope);
-static void setup_fail_for_session(const char *stage, const char *status, uint32_t session_generation) {
-    (void)stage;
+static void setup_fail_for_session(const char *stage, const char *status, const char *reason,
+                                   uint32_t session_generation) {
+    (void)stage; (void)reason;
     CHECK(setup_wipe_to_clean(SETUP_RESET_KEEP_WIFI), "a failed setup's clean-up");
     ble_server_send_pairing_status(status, session_generation);
 }
@@ -486,6 +517,8 @@ static uint64_t access_expires_from(int64_t expires_in_s, int64_t server_date_s)
 // The heartbeat's Wi-Fi rejoin has its own test (test_link_wifi_rejoin.py).
 static void link_keep_wifi(void) {}
 #endif
+// A network on trial: its own test (test_wifi_trial).
+static void wifi_trial_tick(void) {}
 
 // One heartbeat of app_run()'s loop: its deferred resets and, on Link
 // builds, the paired-but-disconnected retry, verbatim.
@@ -527,6 +560,7 @@ static void reset_counters(void) {
     s_ble_disconnects = s_tasks_started = 0;
     s_owner_forgets = s_owner_wipes = s_wifi_copy_forgets = s_passcode_forgets = 0;
     s_first_setup_forgets = 0;
+    s_late_after_disconnect = false;
 }
 
 static void paired_device(void) {
@@ -1058,17 +1092,28 @@ static void explicit_unpairs_keep_wifi(void) {
     paired_device();
     on_unpair();
     CHECK(s_disconnects == 1 && s_finished_resets == 1, "BLE unpair did not reset");
-    CHECK(s_owner_forgets == 1, "BLE unpair kept the bonds and Muse settings");
-    CHECK(s_wifi_copy_forgets == 0, "BLE unpair forgot Muse's Wi-Fi copy");
-    CHECK(s_owner_wipes == 2 && s_wipe_asked_paired && s_wipe_after_disconnect,
+    CHECK(s_owner_forgets == 1, "BLE unpair kept the bonds");
+    CHECK(s_wifi_copy_forgets == 0, "BLE unpair forgot the Wi-Fi copies");
+    // Nothing the last owner's settings left in RAM for a new one: a restart before one can set the gadget up.
+    CHECK(s_restarts == 1 && s_windows_opened == 0, "BLE unpair took a new owner without a restart");
+    CHECK(s_owner_wipes == 2 && s_wipe_asked_paired && s_wipe_after_disconnect && s_late_after_disconnect,
           "BLE unpair kept the owner's apps and files");
     expect_pairing_gone("BLE unpair");
     expect_wifi_kept("BLE unpair");
 
+    // A token-only gadget's mark that it skipped Wi-Fi goes with the pairing: the Wi-Fi saved since stays through the
+    // unpair and the boot after its restart (kept, the mark made that boot clear a setup cut short, Wi-Fi and all).
+    paired_device();
+    CHECK(config_mark_wifi_skipped(), "fixture");
+    on_unpair();
+    CHECK(!config_wifi_skipped(), "an unpair kept a token-only setup's Wi-Fi mark");
+    boot();
+    expect_wifi_kept("token-only unpair, then boot");
+
     paired_device();
     ws_unpaired_task(NULL);
     CHECK(s_restarts == 1, "node.unpaired did not restart");
-    CHECK(s_owner_forgets == 1, "node.unpaired kept the bonds and Muse settings");
+    CHECK(s_owner_forgets == 1, "node.unpaired kept the bonds");
     CHECK(s_owner_wipes == 2 && s_wipe_asked_paired && s_wipe_after_disconnect,
           "node.unpaired kept the owner's apps and files");
     expect_pairing_gone("node.unpaired");
@@ -1113,15 +1158,6 @@ static void explicit_unpairs_keep_wifi(void) {
     s_wipe_unrecorded = false;
     CHECK(s_finished_resets == 0 && !strcmp(s_status, "error_storage"), "an unrecorded wipe let the unpair go ahead");
     expect_pairing_kept("unrecorded wipe");
-
-    // Files the avatar still had mounted go at the next boot: the gadget restarts before a new owner sets it up.
-    paired_device();
-    s_restart_owed = true;
-    on_unpair();
-    s_restart_owed = false;
-    CHECK(s_finished_resets == 1 && s_restarts == 1 && s_windows_opened == 0,
-          "BLE unpair took a new owner with the last one's files still mounted");
-    expect_pairing_gone("restart owed");
 
     // device.unpair clears before acknowledging, through the same helper.
     paired_device();
@@ -1212,19 +1248,34 @@ static void reboot_handles_each_state(void) {
 
     // An unpair cut short by power loss after erasing the credentials leaves
     // only the marker: boot finishes the unpair as a reset does, so pairing is possible again: the owner's data
-    // recorded first, then their passcode, face, bonded phones and hand-set Muse server, and a restart if the avatar's
-    // files closed (before the avatar uses them).
+    // recorded first, then their passcode, face and bonded phones, and a restart.
     paired_device();
     CHECK(config_clear_pairing(), "fixture");
     s_owner_wipes = s_passcode_forgets = s_owner_forgets = s_restarts = 0;
-    s_restart_owed = true;
     boot();
     CHECK(!s_boot_setup_complete && !has("setup_complete"), "stuck paired without credentials");
     CHECK(s_owner_wipes == 1, "an unpair cut short kept the owner's apps and files");
     CHECK(s_passcode_forgets == 1 && s_owner_forgets == 1, "an unpair cut short kept the owner's passcode or bonds");
-    CHECK(s_restarts == 1, "an unpair cut short left the avatar's files closed with no restart");
-    s_restart_owed = false;
+    CHECK(s_restarts == 1, "an unpair cut short didn't restart");
     expect_wifi_kept("interrupted unpair");
+
+    // A power cut once the pairing had gone but before its late part (the lock, the face): a boot finds the gadget
+    // unpaired and finishes it. One still set up (a reset that failed) keeps its owner's lock.
+    reset_counters();
+    s_passcode_forgets = 0;
+    s_late_owed = true;
+    boot();
+    CHECK(!s_boot_setup_complete && s_passcode_forgets == 1, "an unpaired boot left the last owner's lock");
+    paired_device();
+    s_passcode_forgets = 0;
+    boot();
+    CHECK(s_boot_setup_complete && s_passcode_forgets == 0, "a set-up boot erased its owner's lock");
+    // A setup marker that can't be read counts as set up: a still-paired owner keeps their lock.
+    s_read_fails = "setup_complete";
+    boot_finish_late(false);
+    s_read_fails = NULL;
+    CHECK(s_passcode_forgets == 0, "an unreadable setup marker erased a still-paired owner's lock");
+    s_late_owed = false;
 
     // One whose wipe can't be recorded keeps the setup for the next boot: never unpaired with the owner's data left.
     paired_device();
@@ -1264,10 +1315,11 @@ static void reboot_handles_each_state(void) {
 #endif
 }
 
-// A first Wi-Fi setup on a Muse build forgets the Muse account set by hand
-// before it stores anything, so neither a cut before its commit nor an update
-// it takes (both promoted to set up at boot) keeps that account beside it, and
-// auth_ok goes out only once the commit holds.
+// A first Wi-Fi setup forgets the Muse account set by hand, on every image (a
+// Link image's left for a later Muse one, which would prefer it), before it
+// stores its tokens, so a cut before its commit (promoted to set up at boot)
+// never keeps that account beside it; a setup that stops before them (an
+// update round) keeps it. auth_ok goes out only once the commit holds.
 static void unset_device_with_a_hand_set_account(void) {
     memset(s_nvs, 0, sizeof(s_nvs));
     nvs_put("hand_token", "theirs");
@@ -1283,8 +1335,8 @@ static void unset_device_with_a_hand_set_account(void) {
 }
 
 static void provision(const char *ota_url) {
-    on_provision("home", "wifi-secret", "access-new", "refresh-new", "user2", ota_url, false,
-                 NULL, "https://api.example", "noise.example", NULL, NULL, 7);
+    on_provision("home", "wifi-secret", WIFI_KNOWN_AUTH_PSK, "access-new", "refresh-new", "user2", ota_url, false,
+                 NULL, "https://api.example", "noise.example", NULL, NULL, "", 7);
 }
 
 static void first_setup_never_keeps_a_hand_set_account(void) {
@@ -1292,17 +1344,17 @@ static void first_setup_never_keeps_a_hand_set_account(void) {
     provision(NULL);
     CHECK(s_auth_oks == 1 && s_auth_ok_committed, "auth_ok before the commit");
     CHECK(has("setup_complete") && !strcmp(value_of("refresh_token"), "refresh-new"), "setup did not take");
-    CHECK(s_setup_restarts == PAIR_THEN_RESTART, "restart after pairing");
-    CHECK(has("hand_token") != CONFIG_MUSE_ENABLED, "a first setup kept the hand-set account");
+    CHECK(s_restarts + s_setup_restarts == PAIR_THEN_RESTART, "restart after pairing");   // no owner before it owes none
+    CHECK(!has("hand_token") && s_first_setup_forgets == 1, "a first setup kept the hand-set account");
 
-    // A setup that takes an update stops with only Wi-Fi saved (the phone pairs again on the new image), the
-    // hand-set account already forgotten on a Muse build.
+    // A setup that takes an update stops with only Wi-Fi saved (the phone pairs again on the new image): it set
+    // nobody up, so the hand-set account stays.
     unset_device_with_a_hand_set_account();
     provision("https://ota.example/fw.bin");
     CHECK(!has("setup_complete") && !has("access_token") && s_auth_oks == 0, "update: setup committed");
     boot();
     CHECK(!s_boot_setup_complete, "update: boot took a setup the update never finished");
-    CHECK(has("hand_token") != CONFIG_MUSE_ENABLED, "update: the hand-set account outlived the setup");
+    CHECK(has("hand_token") && s_first_setup_forgets == 0, "update: a setup that stopped forgot the hand-set account");
 
     // Power lost once the tokens are stored, before the commit.
     unset_device_with_a_hand_set_account();
@@ -1315,16 +1367,15 @@ static void first_setup_never_keeps_a_hand_set_account(void) {
     CHECK(!has("setup_complete") && s_auth_oks == 0, "cut: setup committed");
     boot();
     CHECK(s_boot_setup_complete, "cut: the stored setup not taken at boot");
-    CHECK(has("hand_token") != CONFIG_MUSE_ENABLED, "cut: boot kept the hand-set account");
+    CHECK(!has("hand_token"), "cut: boot kept the hand-set account");
 
-#if CONFIG_MUSE_ENABLED
-    // The hand-set account can't be erased: the setup fails before storing anything.
+    // The hand-set account can't be erased: the setup fails before storing its tokens, its Wi-Fi put back.
     unset_device_with_a_hand_set_account();
     s_owner_forget_fails = true;
     provision(NULL);
     CHECK(s_auth_oks == 0 && !strcmp(s_pairing_failure, "error_storage"), "erase failed: %s", s_pairing_failure);
-    CHECK(!has("access_token") && !has("setup_complete") && has("hand_token"), "erase failed: setup stored");
-#endif
+    CHECK(!has("access_token") && !has("setup_complete") && !has("ssid") && has("hand_token"),
+          "erase failed: setup stored");
 
     // The commit fails (its marker not stored): the failure goes out, never auth_ok first.
     unset_device_with_a_hand_set_account();

@@ -152,7 +152,7 @@ if(NOT MUSE_SIM_FETCH_DEPS)
     if(MUSE_SIM_LVGL_VERSION VERSION_EQUAL MUSE_LVGL_TRANSFORM_FIX_VERSION)
         message(FATAL_ERROR
                 "a system LVGL ${MUSE_SIM_LVGL_VERSION} cannot take the image transform fix: "
-                "build with MUSE_SIM_FETCH_DEPS=ON until LVGL widens the walk itself "
+                "build with MUSE_SIM_FETCH_DEPS=ON until an LVGL release has the fix "
                 "(cmake/lvgl_transform_fix.cmake)")
     endif()
 else()
@@ -343,6 +343,21 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     add_test(NAME muse_theme_ui COMMAND muse_theme_ui_test)
     set_tests_properties(muse_theme_ui PROPERTIES
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1" TIMEOUT 30)
+    # Muse's status in the state label, with the accented font beside the UI font.
+    add_executable(muse_status_label_test tests/status_label_harness.c ${caption_sources}
+        "${MUSE_COMPONENT_DIR}/fonts/muse_font_latin_16.c")
+    target_include_directories(muse_status_label_test PRIVATE ${caption_includes})
+    target_link_libraries(muse_status_label_test PRIVATE ${caption_libraries})
+    target_compile_options(muse_status_label_test PRIVATE ${caption_compile_options})
+    target_compile_definitions(muse_status_label_test PRIVATE CONFIG_MUSE_LATIN_FONT=1)
+    if(MUSE_SIM_SANITIZERS)
+        target_link_options(muse_status_label_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    endif()
+    add_test(NAME muse_status_label COMMAND muse_status_label_test)
+    add_test(NAME muse_status_label_round_240 COMMAND muse_status_label_test 240 240 1)
+    add_test(NAME muse_status_label_320x240 COMMAND muse_status_label_test 320 240 0)
+    set_tests_properties(muse_status_label muse_status_label_round_240 muse_status_label_320x240 PROPERTIES
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1" TIMEOUT 30)
     add_executable(muse_avatar_ui_test tests/avatar_ui_harness.c ${caption_sources}
         "${MUSE_COMPONENT_DIR}/muse_avatar_render.c")
     target_include_directories(muse_avatar_ui_test PRIVATE ${caption_includes})
@@ -454,6 +469,29 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
                                -fno-omit-frame-pointer)
         target_link_options(muse_image_transform_test PRIVATE -fsanitize=address,undefined
                             -fno-omit-frame-pointer)
+    endif()
+    # The apps' "lvgl" import module (components/muse_apps/muse_apps_lvgl.c and
+    # its generated table) against this LVGL: arguments converted and checked,
+    # the right functions reached, bad calls trapped.
+    add_executable(muse_apps_lvgl_test tests/apps_lvgl_harness.c
+        "${MUSE_COMPONENT_DIR}/../muse_apps/muse_apps_lvgl_cb.c"
+        "${MUSE_COMPONENT_DIR}/../muse_apps/muse_apps_lvgl_draw.c")
+    target_include_directories(muse_apps_lvgl_test BEFORE PRIVATE tests/apps_lvgl_fakes)
+    target_include_directories(muse_apps_lvgl_test PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/compat"
+        "${MUSE_COMPONENT_DIR}/../muse_apps"
+        "${MUSE_COMPONENT_DIR}/../capabilities_registry/include")
+    target_link_libraries(muse_apps_lvgl_test PRIVATE ${MUSE_SIM_LVGL_TARGET} ${MUSE_SIM_SDL_TARGET}
+                          Threads::Threads m)
+    target_compile_options(muse_apps_lvgl_test PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME muse_apps_lvgl COMMAND muse_apps_lvgl_test)
+    set_tests_properties(muse_apps_lvgl PROPERTIES TIMEOUT 60)
+    if(APPLE)
+        target_link_libraries(muse_apps_lvgl_test PRIVATE ${MUSE_SIM_IOKIT_FRAMEWORK})
+    endif()
+    if(MUSE_SIM_SANITIZERS)
+        target_compile_options(muse_apps_lvgl_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(muse_apps_lvgl_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
     add_test(
         NAME muse_simulator_headless
