@@ -150,8 +150,19 @@ esp_err_t nvs_get_str(nvs_handle_t handle, const char *key, char *out_value,
     return ESP_OK;
 }
 
+// No page with room for another string (ESP_ERR_NVS_NOT_ENOUGH_SPACE) until make_room() frees some.
+static bool s_no_room;
+static int s_make_room_calls;
+static bool s_make_room_frees;
+static bool fake_make_room(void) {
+    s_make_room_calls++;
+    if (s_make_room_frees) s_no_room = false;
+    return s_make_room_frees;
+}
+
 esp_err_t nvs_set_str(nvs_handle_t handle, const char *key, const char *value) {
     (void)handle;
+    if (s_no_room) return ESP_ERR_NVS_NOT_ENOUGH_SPACE;
     s_pending_kind = PENDING_SET;
     snprintf(s_pending_key, sizeof(s_pending_key), "%s", key);
     snprintf(s_pending_value, sizeof(s_pending_value), "%s", value);
@@ -292,13 +303,16 @@ static void test_setup_clear_fails_closed_on_uncommitted_credential(void) {
           "failed setup clear deleted unrelated device state");
 }
 
-static void test_unpair_clears_pairing_and_marker_but_keeps_wifi(void) {
+static void test_unpair_clears_pairing_wifi_and_marker(void) {
     static const char *const pairing_keys[] = {
         "access_token", "refresh_token", "auth_token", "vm_url", "setup_vm", "username",
         "pair_sdk_hint", "api_url", "api_url_v2", "noise_host", "setup_complete",
     };
+    // Every saved network goes with the pairing: its name and password, the
+    // other known ones, a Wi-Fi trial's records (wifi_known.h).
     static const char *const wifi_keys[] = {
-        "ssid", "password", "wifi_channel", "wifi_others", "wifi_hidden",
+        "ssid", "password", "wifi_auth", "wifi_channel", "wifi_others", "wifi_hidden",
+        "wifi_proxy", "wifi_trial", "wifi_trial_f", "wifi_trial_o",
     };
     fake_reset();
     for (size_t i = 0; i < sizeof(pairing_keys) / sizeof(pairing_keys[0]); i++) {
@@ -315,8 +329,8 @@ static void test_unpair_clears_pairing_and_marker_but_keeps_wifi(void) {
               "%s was not deleted", pairing_keys[i]);
     }
     for (size_t i = 0; i < sizeof(wifi_keys) / sizeof(wifi_keys[0]); i++) {
-        CHECK(config_key_lookup(wifi_keys[i]) == CONFIG_KEY_FOUND,
-              "unpair deleted wifi key %s", wifi_keys[i]);
+        CHECK(config_key_lookup(wifi_keys[i]) == CONFIG_KEY_NOT_FOUND,
+              "unpair kept wifi key %s", wifi_keys[i]);
     }
     CHECK(config_key_lookup("device_state") == CONFIG_KEY_FOUND,
           "unpair deleted unrelated device state");
@@ -362,6 +376,33 @@ static const char *value_of(const char *key) {
 // The device session's credentials_update: the
 // pair in one commit through the re-provisioning journal, K and node_id
 // untouched (link_reprovision_journal_harness.c cuts the power at each write).
+// A setting NVS has no room for gets what the diagnostics take (config_store_set_make_room()), once; without
+// that, or when they free nothing, it fails as before.
+static void test_a_setting_without_room_gets_the_diagnostics_room(void) {
+    fake_reset();
+    s_no_room = true;
+    CHECK(!config_set_str("ssid", "home"), "a write with no room stored");
+    config_store_set_make_room(fake_make_room);
+    s_make_room_frees = true;
+    s_make_room_calls = 0;
+    CHECK(config_set_str("ssid", "home"), "the write after the diagnostics gave their room failed");
+    CHECK(s_make_room_calls == 1 && value_of("ssid") && strcmp(value_of("ssid"), "home") == 0, "not stored once");
+    s_no_room = true;
+    s_make_room_frees = false;
+    s_make_room_calls = 0;
+    CHECK(!config_set_str("ssid", "office") && s_make_room_calls == 1, "tried again when nothing was freed");
+    CHECK(strcmp(value_of("ssid"), "home") == 0, "the old value changed");
+    // The token pair, which a failed write would leave without one.
+    s_no_room = true;
+    s_make_room_frees = true;
+    CHECK(config_set_token_pair("new-access", "new-refresh", 0), "the token pair wasn't stored");
+    char at[64], rt[64];
+    CHECK(config_get_token_pair(at, sizeof(at), rt, sizeof(rt)) && strcmp(at, "new-access") == 0
+          && strcmp(rt, "new-refresh") == 0, "the token pair reads back wrong");
+    config_store_set_make_room(NULL);
+    s_no_room = false;
+}
+
 static void test_token_pair_is_one_update(void) {
     fake_reset();
     fake_put("access_token", "old-access");
@@ -635,8 +676,9 @@ static void test_pairing_clear_keeps_device_key(void) {
 
 static void test_unpair_keeps_device_key(void) {
     // A revoked refresh token unpairs with config_unpair(): an unauthenticated
-    // server signal, so the device key and its binding stay (as does Wi-Fi).
-    // An owner unpair instead uses the durable config_unpair_owner() protocol.
+    // server signal, so the device key and its binding stay (Wi-Fi goes, as
+    // with every unpair). An owner unpair instead uses the durable
+    // config_clear_setup() protocol.
     static const char *const pairing_keys[] = {
         "access_token", "refresh_token", "auth_token", "vm_url", "username",
         "setup_complete", "api_url", "api_url_v2", "noise_host",
@@ -653,7 +695,7 @@ static void test_unpair_keeps_device_key(void) {
         CHECK(config_key_lookup(pairing_keys[i]) == CONFIG_KEY_NOT_FOUND,
               "%s was not deleted", pairing_keys[i]);
     }
-    CHECK(config_key_lookup("ssid") == CONFIG_KEY_FOUND, "unpair deleted wifi");
+    CHECK(config_key_lookup("ssid") == CONFIG_KEY_NOT_FOUND, "unpair kept wifi");
     CHECK(config_device_key_state() == CONFIG_DEVICE_KEY_PRESENT,
           "the device key and its binding must survive");
 }
@@ -683,10 +725,11 @@ static void test_plaintext_store_reports_insecure_storage(void) {
           "plaintext NVS must not report secure storage");
 }
 
-// A setup boot finds unfinished (a gadget's token-only setup cut short): it
-// goes as config_clear_setup() would erase it, but the binding stays for the
-// next pairing to replace, and it isn't an owner reset (writes go on).
-static void test_unfinished_setup_clear_keeps_device_key(void) {
+// An unpair (a setup boot finds unfinished, a gadget's token-only setup cut
+// short, or a revoked token's): it goes as config_clear_setup() would erase
+// it, but the binding stays for the next pairing to replace, and it isn't an
+// owner reset (writes go on).
+static void test_unpair_is_not_an_owner_reset(void) {
     static const char *const gone[] = {
         "access_token", "refresh_token", "mg_proof_k", "node_id", "api_url_v2",
         "ssid", "password", "wifi_channel", "setup_wifi", "setup_complete",
@@ -696,7 +739,7 @@ static void test_unfinished_setup_clear_keeps_device_key(void) {
     for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) fake_put(gone[i], "1");
     fake_put("device_state", "device-identity");
 
-    CHECK(config_clear_unfinished_setup(), "unfinished setup clear should succeed");
+    CHECK(config_unpair(), "unpair should succeed");
     for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++) {
         CHECK(config_key_lookup(gone[i]) == CONFIG_KEY_NOT_FOUND, "%s was not deleted", gone[i]);
     }
@@ -708,7 +751,7 @@ static void test_unfinished_setup_clear_keeps_device_key(void) {
     s_commit_error_key = "setup_wifi";
     fake_put("setup_wifi", "skipped");
     fake_put("setup_complete", "1");
-    CHECK(!config_clear_unfinished_setup(), "an uncommitted erase must fail the clear");
+    CHECK(!config_unpair(), "an uncommitted erase must fail the unpair");
     CHECK(config_key_lookup("setup_complete") == CONFIG_KEY_FOUND, "the marker goes last");
     s_commit_error_key = NULL;
 }
@@ -909,6 +952,20 @@ static void test_unpair_retiring_an_open_journal_keeps_the_committed_binding(voi
     CHECK(!config_reprovision_open() && !find_entry("rp_dk") && !find_entry("access_token"), "journal and pair gone");
     CHECK(config_device_key_state() == CONFIG_DEVICE_KEY_PRESENT
           && strcmp(value_of("bound_vm_kind"), "attested") == 0, "the committed binding kept, live");
+    // The same with writes held until the restart (a revoked token's unpair at run time): putting the committed
+    // binding back is the erase's own step, never held; other writes are.
+    fake_reset();
+    put_counting_binding();
+    fake_put("access_token", "old-access");
+    fake_put("refresh_token", "old-refresh");
+    fake_put("ssid", "home");
+    CHECK(config_reprovision_begin(), "begin");
+    CHECK(config_clear_device_key(), "a keyless setup again, cut short here");
+    CHECK(config_unpair_until_restart(), "a revoked token's unpair, writes held");
+    CHECK(!config_reprovision_open() && !find_entry("access_token") && !find_entry("ssid"), "journal, pair and Wi-Fi gone");
+    CHECK(config_device_key_state() == CONFIG_DEVICE_KEY_PRESENT
+          && strcmp(value_of("bound_vm_kind"), "attested") == 0, "the committed binding not put back under the hold");
+    CHECK(!config_set_str("ssid", "saved-after"), "a write after the unpair, before its restart");
 
     // A committed keyless setup set up again keyed: the staged key goes.
     fake_reset();
@@ -1042,11 +1099,12 @@ int main(void) {
     test_the_owner_sweep_leaves_the_pairing_to_it();
     test_erase_propagates_commit_failure();
     test_token_pair_is_one_update();
+    test_a_setting_without_room_gets_the_diagnostics_room();
     test_token_pair_reader_never_mixes_pairs();
     test_setup_clear_verifies_credentials_and_preserves_identity();
     test_pairing_clear_preserves_wifi_channel();
     test_setup_clear_fails_closed_on_uncommitted_credential();
-    test_unpair_clears_pairing_and_marker_but_keeps_wifi();
+    test_unpair_clears_pairing_wifi_and_marker();
     test_unpair_keeps_marker_until_pairing_is_gone();
     test_reset_clears_endpoints_before_credentials();
     test_device_key_round_trips_as_base64_strings();
@@ -1057,7 +1115,7 @@ int main(void) {
     test_unpair_keeps_device_key();
     test_device_key_clear_fails_closed_on_uncommitted_erase();
     test_plaintext_store_reports_insecure_storage();
-    test_unfinished_setup_clear_keeps_device_key();
+    test_unpair_is_not_an_owner_reset();
     test_reprovision_journal_keeps_the_binding_aside();
     test_unreadable_journal_marker_never_reads_keyless();
     test_binding_reads_survive_a_journal_change_midway();

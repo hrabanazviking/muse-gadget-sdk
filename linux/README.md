@@ -29,7 +29,10 @@ command.
 
 ## What you need
 
-- **A Raspberry Pi with Bluetooth**: a 3B+, 4, 5 or Zero 2 W. Other Linux
+- **A Raspberry Pi with Bluetooth**: a 3B+, 4, 5, Zero 2 W or Zero W. On a
+  Zero W, use 32-bit Raspberry Pi OS (tested with Trixie's desktop image):
+  its ARMv6 processor doesn't run the 64-bit image or Debian's own armhf
+  images. Video calls haven't been tried on its single core. Other Linux
   computers work too, as long as they have Bluetooth LE.
 - **Raspberry Pi OS Bullseye or later**, Debian 11 or later, Ubuntu 22.04
   or later, Arch, [Fedora](docs/fedora.md), openSUSE Tumbleweed or Leap 16,
@@ -59,7 +62,8 @@ bash install.sh --sdk-token mgst_…
 The installer checks your system, installs what it needs into
 `/opt/musegadget`, and starts the `musegadget` service. Before it gives Muse
 your account, it asks, and tells you if that account can use sudo. Then it
-opens Bluetooth pairing.
+opens Bluetooth pairing, turning Bluetooth on first if it's soft-blocked
+(`rfkill`).
 
 ### Behind a proxy
 
@@ -209,6 +213,11 @@ not that cancellation, preempts the server's speech model. A delayed background
 reply without lineage after a confirmed turn cannot be distinguished from that
 turn's continuation.
 
+With `VoiceCall(..., on_event=callback)`, the callback receives
+`InputSuppressed()` once when the server explicitly suppresses the current
+caller input. This can happen for background speech. The event carries no
+audio, transcript or identifier. Silence and timeouts alone never trigger it.
+
 The client validates HTTP success and call readiness before uploading audio.
 It handles both continuous audio and legacy audio-delta records, ignores unknown
 events, and never treats a cancelled response or a settled turn as call EOF.
@@ -238,10 +247,10 @@ timers. The SDK honors the existing
 on the admitted call's realtime response stream. The item's `call_id` is a
 **control ID**, not the voice call ID; the dedicated stream provides the call
 boundary. Stops are terminal and processed once, and cleanup ignores subsequent
-records. On a stop or remote EOF the client drains queued
-speech for at most 5.2 seconds, then explicitly ends the call. Without that
-server support, use explicit hang-up or the client idle timer. The SDK adds no
-server events or permissions itself.
+records. On a stop or remote EOF the client drains queued speech for at most 5.2
+seconds, then explicitly ends the call. Without that server support, use
+explicit hang-up or the client idle timer. The SDK adds no server events or
+permissions itself.
 
 ### Video calls
 

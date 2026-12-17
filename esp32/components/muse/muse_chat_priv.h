@@ -45,6 +45,17 @@ void muse_hatch_chat_connect(void);
 /* Drops the connection and the cached VM credentials (settings changed). */
 void muse_hatch_chat_forget(void);
 
+/* Muse's canonical transcript rows name an assistant message "assistant-msg-<id>", and an event's own id can carry
+ * that form too: both name message <id>. The id a message is known by, whichever form names it (finding, binding,
+ * finishing, replay and withdrawal all use it); NULL for none (the prefix alone names no message). */
+#define MUSE_CHAT_ROW_PREFIX "assistant-msg-"
+static inline const char *muse_chat_message_key(const char *id)
+{
+    if (!id || !id[0]) return NULL;
+    if (strncmp(id, MUSE_CHAT_ROW_PREFIX, sizeof(MUSE_CHAT_ROW_PREFIX) - 1)) return id;
+    return id[sizeof(MUSE_CHAT_ROW_PREFIX) - 1] ? id + sizeof(MUSE_CHAT_ROW_PREFIX) - 1 : NULL;
+}
+
 /* Keep rejected IDs for the turn: later events may omit their parent.
  * On overflow, require a known parent for new messages. */
 #define MUSE_CHAT_REJECTED_MAX 8
@@ -89,7 +100,8 @@ const char *muse_chat_node_id(void);
 #define MUSE_CHAT_NODE_MAX 64
 /* "node_id":"<id>", for a JSON body built as text: only a node id's own
  * characters (letters, digits, - _ . :) are kept, so nothing needs escaping.
- * Returns the length, 0 if it doesn't fit cap. */
+ * Returns the length, 0 if it doesn't fit cap or names no node ("": none the
+ * device's credentials are for, identity.h; no turn goes under none). */
 static inline size_t muse_chat_node_field(char *out, size_t cap, const char *node)
 {
     static const char head[] = "\"node_id\":\"";
@@ -105,6 +117,7 @@ static inline size_t muse_chat_node_field(char *out, size_t cap, const char *nod
             k++;
         }
     }
+    if (!k) return 0;
     out[o++] = '"';
     out[o++] = ',';
     out[o] = '\0';

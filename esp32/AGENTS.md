@@ -59,6 +59,7 @@ before adding a feature to one.
 | Seeed SenseCAP Indicator | `esp32s3` | `devices/sdkconfig.sensecap-indicator` | `tools/board.sh sensecap-indicator` |
 | Seeed reTerminal E1001 | `esp32s3` | `devices/sdkconfig.reterminal-e1001` | `tools/board.sh reterminal-e1001` |
 | Seeed reTerminal E1002 | `esp32s3` | `devices/sdkconfig.reterminal-e1002` | `tools/board.sh reterminal-e1002` |
+| Seeed reTerminal E1002, daily wake (battery) | `esp32s3` | `devices/sdkconfig.reterminal-e1002;devices/sdkconfig.reterminal-e1002-daily` | `tools/board.sh reterminal-e1002-daily` |
 | Seeed reTerminal E1003 | `esp32s3` | `devices/sdkconfig.reterminal-e1003` | `tools/board.sh reterminal-e1003` |
 | Seeed reTerminal Sticky (experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.reterminal-sticky` | `tools/board.sh reterminal-sticky` |
 | Seeed reTerminal Sticky Link status (experimental) | `esp32s3` | `devices/sdkconfig.reterminal-sticky-link` | `tools/board.sh reterminal-sticky-link` |
@@ -95,6 +96,9 @@ before adding a feature to one.
 | M5Stack TriviaPOD (experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-m5stack-triviapod` | `tools/muse/board.sh build triviapod` |
 | Seeed Wio Tracker L2 (IPS, experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-seeed-wio-tracker-l2` | `tools/muse/board.sh build l2` |
 | Seeed XIAO ESP32-S3 1.47 Touch Display | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-seeed-xiao-s3-147` | `tools/muse/board.sh build xiao147` |
+| Seeed XIAO AMOLED Display, 2.05" module (experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-seeed-xiao-amoled-205` | `tools/muse/board.sh build xiao-amoled-205` |
+| Seeed XIAO AMOLED Display, 1.75" round module (experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-seeed-xiao-amoled-175` | `tools/muse/board.sh build xiao-amoled-175` |
+| Seeed XIAO AMOLED Display, 2.16" square module (experimental) | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-seeed-xiao-amoled-216` | `tools/muse/board.sh build xiao-amoled-216` |
 | M5Stack CoreS3 | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-m5stack-cores3` | `tools/muse/board.sh build cores3` |
 | M5Stack CoreS3 Lite | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-m5stack-cores3lite` | `tools/muse/board.sh build cores3lite` |
 | M5Stack Stack-Chan | `esp32s3` | `devices/sdkconfig.muse;devices/sdkconfig.muse-m5stack-stackchan` | `tools/muse/board.sh build stackchan` |
@@ -139,7 +143,9 @@ Muse requires tokens. Never commit the token or print it in full. The firmware
 logs no token characters, only whether it has one, its length and a SHA-256
 prefix (`token_fp_text()`, `main/token_fp.h`), and the bench tools print every
 record and every line of a gadget's console or log through `tools/redact.py`,
-which masks secrets the same way.
+which masks secrets the same way. Scanners and scrubbers find tokens by their
+prefixes, so no code or file name starts with `mga_`, `mgr_` or `mgst_`: spell
+it out (`mg_access_`, `manager_`, `sdk_token_`; `../CONTRIBUTING.md`, Names).
 
 The opt-in `CONFIG_MUSE_POWER_TEST` image is an isolated board-load
 characterization harness, not a pairing application, and needs no SDK token or
@@ -204,7 +210,7 @@ firmware files, controls and validation limits.
 
 ### Boards with the full UI, by hand
 
-`tools/muse/board.sh build|flash <s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|143c|143|146|lilygo175|tembed-cc1101|mosaico|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|cores3|cores3lite|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|k10|opengnd-sku01> [SERIAL|PORT]`
+`tools/muse/board.sh build|flash <s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|143c|143|146|lilygo175|tembed-cc1101|mosaico|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|xiao-amoled-205|xiao-amoled-175|xiao-amoled-216|cores3|cores3lite|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|k10|opengnd-sku01> [SERIAL|PORT]`
 builds one board in `build-muse-<profile>/` (`board.sh dir BOARD` prints that directory), logs to `muse_build.log` there
 (an esptool flash to `muse_flash.log`), and clears `managed_components/` before and
 after so it doesn't clash with other boards. When flashing, it finds the
@@ -359,6 +365,7 @@ flash size and status backend.
    | Hint | Board |
    |---|---|
    | `yellow top-left` (with live calls and on the Muse Gadgets BLE builds) or `blue top-right` (the Wi-Fi build; `top-right` or `yellow` on older firmware) | M5Stack StopWatch or TriviaPOD — tell them apart by the `muse: board:` line a reset logs |
+   | `enter` | Seeed XIAO AMOLED 2.05, 1.75 or 2.16: the `muse: board:` line a reset logs tells them apart |
    | `USR1` | Seeed XIAO ESP32-S3 1.47 Touch Display |
    | `power` | M5Stack CoreS3, CoreS3 Lite |
    | `M`, `R`, `L` or `Q` | ALIENTEK ATK-DNESP32S3-BOX2 |
@@ -620,13 +627,41 @@ A device keeps its stored id (`homelink-XXXXXX` from an earlier setup
 included) until it is set up again. One set up by earlier firmware that
 stored no id holds tokens for `homelink-XXXXXX`: it goes by no id (none of
 its tokens goes out), is unpaired at boot as an unpair does it
-(`boot_forget_owner()`, Wi-Fi kept; an update still to be verified is kept
-first, or the unpair waits for the next boot and that boot runs unset, its
-tokens withheld) and must be set up again (`main/identity.h`,
+(`boot_forget_owner()`, its saved Wi-Fi with it; an update still to be
+verified is kept first, or the unpair waits for the next boot and that boot
+runs unset, its tokens withheld; a Wi-Fi setup on that boot keeps the update,
+then finishes the unpair before it stores anything, every saved network but
+the one it joined going with it (`setup_unpair_keeping_network()`), and
+restarts once its `auth_ok` is out) and must be set up again (`main/identity.h`,
 `tests/test_link_token_refusal.py`, `tests/test_link_gadget_setup.py`). A
-gadget set up without its proof key goes the same way, in the same decision.
+gadget set up without its proof key goes the same way, in the same decision,
+but its whole setup goes, Wi-Fi with it (a setup from before ids had neither
+field, so on a Muse Gadgets build that's the case).
 A stored id that can't be read is never taken for none: no mint, refresh or
-`link.register` goes out until it reads (`tests/test_link_node_id.py`). Firmware for Muse's own Home Link product
+VM list under the device's credentials, no chat turn and no `link.register`
+goes out until it reads (`tests/test_link_node_id.py`); a Muse token set by
+hand still lists its own VMs. Nor does boot clear a setup for a saved
+network, or a Wi-Fi skip mark, that can't be read: only one verifiably gone
+counts. Nor is a pair from before the marker taken as set up on a network
+that can't be read: that boot holds it, as an unreadable marker is held, and
+the next boot decides (`tests/test_link_token_refusal.py`).
+The setup marker reads as set up, unset or unknown (`config_setup_state()`):
+one that can't be read is neither. A boot that reads it unknown holds the
+setup (`config_hold_setup()`) until the restart: everything kept, its tokens
+withheld; no setup window or setup advertising, no hello or provisioning
+taken (`error_pairing_unavailable`, `error_storage`), no talk-key confirm,
+no Wi-Fi trial verdict or trial cleanup; and the store itself refuses what
+would decide it (pairing erase, owner reset record, marker, token pair, a
+recorded owner wipe), so no path erases on it but the owner's own reset,
+which lifts the hold first; a marker that
+reads back as anything but "1" counts as unknown, and so does a token-only
+scope a boot can't read; a gadget's BLE comes up as when set up, so the boot
+guard finds it reachable. The owner's reset still works (one that can't
+verify its erase is retried at the next boot, as ever); the next boot
+decides. What only an unset device does asks `config_setup_unset()`, what
+only a set-up one does asks `config_setup_complete()`
+(`tests/test_link_token_refusal.py`, `tests/test_ble_server.py`). A deferred unpair keeps its
+setup marker, so while it reads that boot opens no setup window and says none. Firmware for Muse's own Home Link product
 offers `homelink-XXXXXX` instead and keeps such credentials
 (`docs/product-integration.md`). It uses
 **community pairing v5**, so the phone app must support v5
@@ -708,7 +743,8 @@ and wipes everything else the owner left, on every build, with or without the UI
 apps, the avatar or the queue (`main/owner_data.c`, `tests/test_owner_data.py`):
 every entry in the Muse's NVS partition but a short keep list
 (`components/muse/muse_owner_keys.h`: the unit's calibration and firmware state,
-its maker's SDK token, the wipe's own marks, and Wi-Fi on an unpair), whichever
+its maker's SDK token, the wipe's own marks, and, when a new setup changes the
+owner, the network it brings), whichever
 image or component wrote it, so a setting added later goes too; and every data
 partition but firmware state, NVS partitions and the kept labels (apps, files,
 offline clips, a crash dump, any partition a table adds). Keep something only
@@ -717,7 +753,25 @@ partition to `MUSE_KEEP_PARTITIONS` (the test runs every table here). The wake
 word, photo notes and voice notes turn off at once; the passcode lock, the avatar's face and
 what the owner left in Link's store go once the pairing's erase is verified,
 and a boot that finds that cut short on an unpaired gadget finishes it. A boot
-that finds an unpair cut short finishes it the same way. Every owner change
+that finds an unpair cut short finishes it the same way. Every unpair and reset
+also forgets the saved Wi-Fi with the pairing, whichever path started it (the
+BLE `unpair`, the Muse removing the device, a revoked device token, the reset
+hold, menu or token proof clear, and a boot that finishes one, which holds config
+writes until its restart as a revoked token's unpair does, and whose erase that
+keeps failing never restarts: the app task tries it again): Link's networks
+(names, passwords, the other known ones, a Wi-Fi trial's records), the Wi-Fi
+driver's and Muse's own copies, and the live connection, which drops with no
+reconnect before the restart (`tests/test_link_token_refusal.py`,
+`tests/test_link_config_store.py`). A reset that fails restarts only once its
+record is stored (boot finishes it); otherwise writes stay held, no saved
+network is joined, and the whole reset is queued again on the app task, never
+guessed at from what's left. A boot that finds any reset's record left
+(this firmware's or an older one's) finishes it as an unpair, the Wi-Fi
+driver's and Muse's copies first, while the record is still there. Setting the
+gadget up again isn't an unpair: the network the setup brings, a failed setup's
+clean-up and the Wi-Fi trial keep theirs (a failed setup's clean-up records
+`keep_wifi`, which older firmware reads too, so an update rolled back mid-way
+still boots; cut short, it finishes as an unpair). Every owner change
 restarts the gadget before a new owner uses it (after its answer, a new owner's
 `auth_ok`, or at boot), so nothing the last owner's settings left in RAM stays;
 the restart's last step erases again whatever a component wrote back meanwhile
@@ -740,8 +794,9 @@ all of this too, on every image (a Link image's leftovers would otherwise reach
 a later Muse one, which prefers a hand-set account), keeping the setting-up
 phone's bond, at the setup's commit, just before its marker. The Wi-Fi build
 stages what the setup stores first (`SETUP_STAGED_KEY`: a boot drops staged
-credentials, never taking them for a pair from older firmware,
-`main/setup_boot.h`) and checks the VM where the board checks one (a crash
+credentials, never taking them for a pair from older firmware, and one that
+finds them beside a setup marker finishes the unpair of the owner they went
+over, `main/setup_boot.h`) and checks the VM where the board checks one (a crash
 report from before the setup goes just before that check, on every build that
 checks), so a setup
 that fails anywhere before its commit (a captive portal, refused tokens, an
@@ -749,15 +804,18 @@ update round, a power cut) keeps what was set by hand. Its commit marks itself
 first (`SETUP_STAGED_COMMITTING`), so a boot that finds it cut short once what
 was set by hand began to go finishes it rather than drop it. With no pairing
 to erase first, its late part goes at once, and with no owner before it, it
-restarts only if it closed the avatar's files, the boot that finishes it too
+restarts only if it closed the avatar's files (avatar sync's or the pixel
+pack's, on a build without Apps), the boot that finishes it too
 (`owner_data_forget_unowned()`, `tests/test_link_gadget_setup.py`,
 `tests/test_link_token_refusal.py`, `tests/test_setup_ota_round.py`). What an
 owner change drops beside the records goes in one place on every path
 (`forget_owner_live()` in `main/app.c`, `tests/test_link_reset_forgets_pairings.py`):
 the bonded phones, Muse's hand-set account and session, the voice notes saved to
 send later, the latest reply, the clock's offset, the BLE gadget's HID keymap
-and settings, and a crash report waiting to be sent (retained RAM, which the
-restart keeps); the VM session and
+and settings, a crash report waiting to be sent (retained RAM, which the
+restart keeps), and the connectivity history saved while offline (NVS, and an
+earlier boot's events in RAM, `link_events_forget_owner()`, which a failed
+erase makes report false); the VM session and
 what's kept to resume it go with the setup they ran on (`forget_vm_session()`).
 Another hand-set token, server or VM (Settings, phone setup) or no token drops
 the saved voice notes and the latest reply too, before the new one can be read
@@ -765,9 +823,11 @@ the saved voice notes and the latest reply too, before the new one can be read
 `device.reset_vm` leave nothing of the last VM's session to resume after a nap.
 A re-setup sweeps what was written back before its `auth_ok`, not at its
 restart, so what the new owner's phone writes meanwhile stays
-(`owner_data_sweep_before_answer()`), and a boot that finishes an owner change a
-power cut stopped sweeps what was written back before the cut
-(`owner_data_sweep_early()`). Settings' "Forget paired
+(`owner_data_sweep_before_answer()`; a sweep that doesn't finish sends no
+`auth_ok`: the setup fails and unpairs, as a commit whose cleanup didn't),
+and a boot that finishes an owner change a
+power cut stopped with the gadget unpaired sweeps what was written back before
+the cut, the Wi-Fi copies included (`owner_data_sweep_early()`). Settings' "Forget paired
 phones" erases NimBLE's NVS namespace with its store, address records included
 (`tests/test_link_ble_lifecycle_contract.py`). Every
 build without BLE gadget audio, Home Link boards included, sends `auth_ok` only
@@ -780,7 +840,14 @@ way a phone sets Wi-Fi up. A setup that runs out of time (no `provision_v2`
 within 2 minutes of the press, no retry within 2 minutes of a failed Wi-Fi
 join, or on Home Link no press within its 60 s window) ends with an encrypted
 `pairing_confirm_timeout` and a disconnect, and the phone has to start again,
-press included. The status is sealed as the session's keys are cleared
+press included. A retry after a failed join that starts (past
+`on_provision()`'s refusals: the operation gate, attestation, a used session;
+before it writes anything) has 2 minutes of its own, as the first request has
+from when it was queued, so the idle limit never ends one in progress; a
+refused retry, or another request on a session that already set the device up
+(a persistent Link's), renews nothing. An attempt whose Wi-Fi failure comes
+after its own window ends the session the same way (`setup_fail_for_session()`). The limit's log says which ran out
+(`test_link_pairing_handshake`). The status is sealed as the session's keys are cleared
 (`link_pairing.c` `seal_timeout_status_locked()`), so it still goes out after
 the deadline.
 
@@ -814,17 +881,51 @@ builds, the DevKitC-1 default included, don't have the option and don't change.
   not from a request header, and refuses calls without one. With the option
   on, this applies to everything on that connection, voice notes and typed
   turns included.
-- The voice session never sends `link.register`: Link's own control
-  connection keeps the device's registration.
+- Muse takes the device that registered on a call's own connection as the
+  calling device: it reads that registration once, when it admits the call,
+  to list the device's commands for the call, and its commands during the
+  call go there. So where the platform owns Link's commands
+  (`muse_call_register_set_platform()`, `components/muse/muse_call_register.h`),
+  the voice session opens `POST /api/gadget/control` on its connection before
+  the call and sends Link's own `link.register` (same node, commands and
+  metadata), waits up to 1.5 s from that first `link.register` for the answer
+  (a connection dropped meanwhile: registered again on the next, within the
+  same 1.5 s), then places the call whatever it was; it answers the
+  `link.invoke` frames that come there during the call. Muse keeps the newest
+  registration and tells the connection it took the node from nothing, so
+  Link's own session does nothing when a call takes it. When the call ends
+  Link's session registers again (asked up to 3 times, 1 s apart, while
+  unanswered), and once it has, 0.5 s later, the voice session closes its
+  control stream (Muse drops the node with the stream or connection that
+  holds it). A call that starts meanwhile registers at once on the same
+  stream, and again if Link's registration is answered after it. A control
+  stream or connection that goes first has Link register again at once, the
+  same way. An answer none of which went on the stream goes through Link's
+  session; one whose send failed part way goes nowhere else (Muse may have
+  part of it), the stream closes, and a failed send drops the connection as
+  any other does. The ESP32 boards here set no platform: their calls don't
+  register, and Link's control connection keeps the registration.
 - The admission record names no device class, on any board: Muse's wearable
   class (`mcu-wearable`) drops speech it takes as not addressed to it, which
   loses a call's opening sentences (#344). Spoken turns outside calls still
-  send it, for short plain replies (`MUSE_CHAT_SPOKEN_DEVICE`).
+  send it, for short plain replies (`MUSE_CHAT_SPOKEN_DEVICE`). A platform
+  whose calls should join as another kind of Muse client sets the kind and
+  the caller's time zone once, before its first call, with
+  `muse_vc_set_admission_kind()`; unset, as on every ESP32 board, the record
+  names neither (the fields: `../protocols/DEVICE.md`, A voice call's
+  admission).
 - A build that draws on no screen (neither the full UI nor a Link display
   backend, `CONFIG_HOMEHUB_DISPLAY`), such as the Voice PE, reSpeaker Lite and
   XVF3800, adds `"screen": false` to the admission record. A build with a
   screen leaves the key out; nothing sends `true`.
 - Muse's greeting is off by default (`CONFIG_MUSE_REALTIME_VOICE_GREETING`).
+  With `CONFIG_MUSE_REALTIME_VOICE_CALL_HOOKS` the firmware decides it, and
+  the quiet and length limits below, for each call
+  (`muse_voice_call_greeting()`, `_idle_s()`, `_max_s()`): it defines all
+  three, in any of its files, and an image without them fails to link (no
+  defaults). It also decides whether a push-to-talk press starts its call
+  hands-free (`muse_voice_call_handsfree()`, `muse_voice.h`), defined the same
+  way, with no default.
 - Every way out of a call sends `POST /voice/end-call` while the connection
   is up: closing the media alone doesn't end a call. Server policy may also
   end a call before the client's own limits. If the connection drops instead, the
@@ -837,13 +938,31 @@ builds, the DevKitC-1 default included, don't have the option and don't change.
   new call starts (which waits for one try, at most 10 s), up to 3 tries and
   for at most 10 minutes; a refused (4xx) end-call isn't retried. It names the old call's id, so it can't end a new
   call, and nothing else of the old call is sent again. A new call's admission
-  replaces the old one at Muse, which also ends the cleanup. The pending
-  cleanup is in RAM only: if the gadget loses power or restarts first, the
-  call stays until Muse's disconnect grace runs out. If Muse doesn't confirm the end-call
+  replaces the old one at Muse, which also ends the cleanup. On the
+  ESP32 the pending cleanup is in RAM only: if the gadget loses power or
+  restarts first, the call stays until Muse's disconnect grace runs out. A
+  platform with storage can keep it from the call's start until its end is
+  confirmed, and the next start ends it the same way: with
+  `CONFIG_MUSE_REALTIME_VOICE_SAVED_CALL` it defines `muse_voice_call_save`
+  and `_load` in any of its files (an image without them fails to link; off,
+  as on every board here, they're weak no-ops). A later call coming up
+  replaces the earlier call's record in one write. The record holds one call: an earlier call
+  still to be ended keeps it until a later call is up (its admission
+  replaced the earlier one at Muse), and keeps it if the later call goes
+  before that, so a power loss before then leaves the later call to Muse's
+  disconnect grace, never the earlier one.
+  `muse_voice_call_quit()` ends an open
+  call, and a start not placed yet, on the way out, and places no other;
+  from then on none of the call's mic is taken, and no append is sent but
+  one already going out as it's called;
+  it's true only once every end-call is confirmed (one refused, given up
+  after its tries, or an earlier call's that a later call never came up to
+  replace, isn't), and it never waits past its budget. If Muse doesn't confirm the end-call
   (`{"ok":true,...}`), the session drops its connection once the media is
   down, which makes the VM end the call. The gadget hangs up after
   `CONFIG_MUSE_REALTIME_VOICE_IDLE_S` quiet seconds, and always at
-  `CONFIG_MUSE_REALTIME_VOICE_MAX_S`. Held input, a caller mid-sentence (until
+  `CONFIG_MUSE_REALTIME_VOICE_MAX_S` (with the hooks, that call's limits,
+  within the same ranges). Held input, a caller mid-sentence (until
   that speech item's own stop) and a turn Muse is still working on aren't idle;
   silent keepalive audio is. Turns are tracked by `submission_message_id` and
   input `item_id`: a `turn_settled` retires its submission and the earlier ones
@@ -887,9 +1006,57 @@ builds, the DevKitC-1 default included, don't have the option and don't change.
   call. Before that, an `error` event fails it too; after, only `session_dead`
   does.
 - Caller and reply text go to captions only, never the log.
+- A `MUSE_PTT_CALL` input event (`muse_input.h`, of the current
+  `muse_input_call_epoch()`) starts a hands-free call at once, whatever the
+  board's press gestures, the StopWatch's push-to-talk ones included: for a
+  device's own wake word, say. Ask for one with `muse_input_call()` (any
+  task), which also wakes the screen and a voice task resting on battery.
+  A locked gadget starts no call: the keypad opens with "Unlock to call", as
+  for a call press. The call takes the speaker from a client's playback. One that comes while
+  the voice task is busy (a voice-note reply, which stops for it as for a
+  press once the note is with Muse, a recording, a call's tail) is kept and
+  starts once that's done. One asked for while Wi-Fi is down but can come
+  back (a nap on battery; not Wi-Fi off, no network saved or given up on)
+  waits for Muse to be in reach, "Connecting" on screen, Wi-Fi asked to rejoin
+  once and kept
+  at full power, with the mic shut, for at most 10 s from the ask; the lock,
+  the ask's input epoch, a phone's call and shutdown are checked again before
+  it starts (another ask meanwhile is the same call, and a release with no
+  turn is left over). A talk press meanwhile drops it (the press goes next),
+  and so does
+  the 10 s running out (with "No Wi-Fi" or "Can't reach Muse" as for a press,
+  nothing if Muse came back only after that). During a call, asked during a
+  phone's live call or 3 s after it, or in a build without live calls, it
+  changes nothing.
 - Hands-free calls shut the mic while Muse is audibly talking, plus 300 ms.
   The Voice PE keeps it open (full duplex) when its XMOS reports echo-cancelled
-  outputs at start-up.
+  outputs at start-up. A full-UI board whose own audio path cancels the echo
+  says so with `muse_board_t.echo_cancelled` (NULL on every board here): its
+  hands-free calls run full duplex, so the caller can talk over a reply and
+  Muse's voice detection barges in. The mic is shut only for the first second
+  of a reply that starts after 3 s of quiet (a shorter reply: until it has
+  played), while the canceller converges (a barge-in's flush opens it at
+  once; with the speaker off there's no echo, so it stays open), and the
+  call shows SPEAKING while Muse is audible. `muse_voice_set_duplex_gate(true)` (off by default) also
+  attenuates the uplink by 30 dB while Muse talks unless a talker stands
+  6 dB clear of the residue predicted from what played
+  (`muse_vc_talk_frame`): for echo paths that keep a talker that clear. A
+  barge-in's flush lifts it at once, through what's still audible of the
+  reply. It can be set from any task.
+- On a hands-free call the device can barge in itself, where Muse's voice
+  detection can't hear the caller over its reply (a wake word over it, say):
+  `muse_voice_call_barge_in()` (any task) flushes as Muse's own barge-in
+  does: what's queued for the speaker goes (`muse_voice_call_read` reports
+  the flush), the reply's late audio never plays and its captions clear, on
+  the screen too; then it sends `response.cancel` for the open response (its
+  `response.created` id). That reply's late packets and words can't always
+  be told from the next reply's (the older stream's audio names no response,
+  and a reply cut off before it spoke has no audio to retire), so no reply
+  audio or words come through until a new response starts or the caller's
+  own speech ends (a stop for an older item doesn't count; a server hold of
+  the input doesn't end it, though that speech's own stop or turn after the
+  hold does); a reply first heard meanwhile never plays. On push-to-talk calls a press does this; the call ignores it
+  there.
 - The VM must accept calls from the gadget's credentials. A `session_control`
   stop on this call's realtime stream ends the call: the client drains queued
   playback and explicitly ends it. The admission body's second line,
@@ -932,8 +1099,9 @@ call's `POST /voice/realtime` and `POST /voice/end-call`:
   range (or a `200` with the whole file), and it has to fit the frame bound
   below. `main/image_fetch.c` (`vm_get_range()`, for `display.show_image`)
   and `main/mg_face.c` (the avatar face, `CONFIG_MUSE_AVATAR_FACE`: off by
-  default, on in the BLE gadget overlays; it only reads its own face.jpg)
-  read VM files this way.
+  default, on in the BLE gadget overlays; it only reads its own face.jpg,
+  and while there's none, the Muse's own avatar from `/api/gadget/identity`
+  on the Gadget API) read VM files this way.
 - `POST /fs/upload`: writes a file, as a `multipart/form-data` body with the
   text fields `path` (required), `overwrite` (`true` or `1` replaces an
   existing file; otherwise it is kept) and `create_parent` (missing parent
@@ -981,7 +1149,39 @@ request. With no turn running, that row is held until the voice task is idle
 screen. Reply text may be in `display_text`, `content`, or canonical
 `transcript.messages[].content[]` text blocks; from a transcript, only the
 message's own assistant text is used, without commentary. This applies to
-replies during a turn and late replies.
+replies during a turn and late replies. An empty `display_text` or transcript
+(the message's own entry with no reply text, or `""`) is Muse emptying the
+message's public view on purpose (it reads unmarked commentary back with an
+empty `display_text`): its text goes from the caption, the speech not yet
+started, the console reader (a `final` after its `message_done` replaces the
+message), a picker's question and the review page, also when a later row of
+the message says so, and no other field stands in for it. A held late reply
+it empties never plays; replies to an emptied message are still the
+request's. Rows are upserted by message id: a later row giving it text again,
+or its first text when its done event carried none, finishes it with that
+text. Once a message is done, a live done event or a late piece changes
+nothing of it, nor of a picker taken from it: only its row empties or
+restores it. A row with
+`display_text_ready: false` says nothing yet. Only an absent `display_text`
+falls through: to the transcript, then `content`, only when the transcript
+has no row for the message (an empty `content` says nothing). Of two rows of
+the message in one transcript, the last counts. A message's id and its
+canonical rows' `assistant-msg-<id>` name one message, for finding,
+finishing, emptying, review and a picker's question
+(`muse_chat_message_key()`); the prefix alone names none, and a picker's
+answer still names the message as its row did. A piece naming its own message
+as its parent continues a message already taken, and is otherwise skipped:
+the message's later events decide whose it is. The Home Link chat
+(`muse_chat_link.c`) follows the same rules, transcript included, as does the
+Linux client: `../protocols/test-vectors/reply-text-v1.json` holds the cases
+all three replay. Home Link takes back any of the latest eight replies it
+showed (a ninth takes the oldest's text off the caption with it), shows a
+row's other text where the reply's first text was, and goes back to read a
+correction it had read past. Where they still differ: in a spoken turn the
+full chat keeps the text it streamed over a final with other text, and a row
+with other text for a message it finished with text (a typed turn's reader
+gets the final). Latest Reply (`muse_latest_reply.c`) reloads a reply it
+shows when a row empties it, however many turns came since.
 Messages the turn already played aren't announced again, and rows that
 arrive together play in one turn. The request is forgotten once its reply
 plays, 10 s after Muse stops saying it's working, or 30 minutes after it was
@@ -1463,10 +1663,30 @@ its constants.
   `auth_ok` is out. The owner change's mark
   (`owner_wipe`, written before the commit point) is retired only once the
   face record's erase, the passcode store and the server's erase are
-  verified (`owner_wipe_retire()`); until then the next boot does the
-  cleanup again, every bond included, before Wi-Fi, BLE or SAFE mode let
-  anyone use the gadget. A failed setup erases the mark with
-  its rollback: the owner who keeps the gadget keeps all of it. The session that committed is used up (`s_consumed_session`):
+  verified (`commit_setup()`), and `auth_ok` waits for it and for the
+  clips' `mg_q_forget`: a commit whose cleanup doesn't finish answers
+  `error_storage` and unpairs, the last owner's things going as at any
+  unpair (the old setup is gone by then; the marks carry what's left of its
+  cleanup to the next boot; an unpair that can't be stored is queued with
+  the setup marker erased). A power cut before the cleanup
+  leaves the mark, and the next boot does the cleanup again, every bond
+  included, before Wi-Fi, BLE or SAFE mode let anyone use the gadget. A
+  failed setup's rollback, at once or at boot, erases both marks before it
+  closes the journal (`config_reprovision_rollback()`; one it can't erase
+  leaves the journal open): the owner who keeps the gadget keeps all of it.
+  So no re-setup begins beside marks an earlier owner change still owes (or
+  can't be read): it answers `error_storage` until boot has done that
+  cleanup (`config_reprovision_begin()`). A token update's journal says it is
+  one (`rp_token`), so its rollback, at once or at boot, leaves the marks an
+  earlier owner change still owes, and that boot does the cleanup they owe
+  (boot reads them after the journal's recovery, owed when it found none
+  open or put a token update back, never after it put a re-setup back:
+  `config_reprovision_marks_count()`); a boot that can't read the tag leaves
+  the journal open (a rollback in the run that opened it knows its kind). A first setup's
+  `auth_ok` waits for both marks too, and for its late part (the passcode
+  and face records, the passcode's save), unpairing the same way; a
+  setup that ends unpaired ends the last setup's VM session and token proof
+  at once. The session that committed is used up (`s_consumed_session`):
   another `provision_v2` on it gets `error_pairing_confirm_required`, so a
   new setup takes a new hello and press; a failed attempt's session may
   retry. Re-provisioning ignores `ota_url` (logged; `ble_server.c`). An abandoned setup on a set-up
@@ -1846,10 +2066,16 @@ its constants.
   (On one gadget the old stay-online rule
   gave 136 reopens in 8 h.) **Never a re-check of what the gadget has**, on
   every build, Wi-Fi included: the avatar face looks once at boot, at the
-  face's selection, at setup (its restart) and on face.set, never per open
-  or on a timer, picture or not (the W175's 404 every 60 s); a failed look
-  again at the next open (`mg_face_core.h`, `face_sched_t`). It never asks
-  Muse to make the picture. Nothing else re-fetches
+  face's selection, at setup (its restart) and on face.set, and once per
+  open only while there's no face.jpg (no picture yet, or the Muse's own
+  avatar standing in for it): three small requests (face.jpg's probe, the
+  identity, the avatar copy's probe) on a session that's open anyway, never
+  holding it, and none while a look is owed; never on a timer (the W175's
+  404 every 60 s). A failed look (no answer, a server error, a broken read
+  or store) again 30 s doubling to 5 min, at the next open
+  (`mg_face_core.h`, `face_sched_t`); one that failed past face.jpg (the
+  avatar's) doesn't hold the session for its retries. It never asks Muse to
+  make the picture. Nothing else re-fetches
   periodically: the picture test waits for its one invoke (2 min), and
   link.register goes once per session.
 - **The device session asks again while a task is active, and requests
@@ -3196,7 +3422,9 @@ For app authoring and the guide to send Muse, see
   `components/muse_restart/muse_crashrec.c`'s, after the crash record). Anything added to the report
   must stay within that document's "What it must never carry". It needs the
   stock panic handler, so it is unavailable with
-  `CONFIG_ESP_PANIC_HANDLER_IRAM`. A BLE-only gadget sends it over the device
+  `CONFIG_ESP_PANIC_HANDLER_IRAM`. An enclosing project can name its own
+  implementation of `main/error_report.h` in `PRODUCT_ERROR_REPORT_COMPONENT`
+  (`docs/product-integration.md`). A BLE-only gadget sends it over the device
   session, under the same rule: after the VM confirmed its registration.
 - The support log (`main/diagnostic_log.c`) and the Nordic UART log mirror
   take their lines from one ESP log hook, `components/log_tee`: it formats
@@ -3349,6 +3577,23 @@ For app authoring and the guide to send Muse, see
   release has the fix (then drop the file) or re-derive the edit and the hash
   (`tests/test_lvgl_transform_fix.py` runs the edit on upstream's row walks,
   `tests/vectors/lvgl/transform_rows_9.6.0.c`).
+- LVGL 9.6.0's `src/draw/lv_draw_image.c` (`lv_image_buf_get_transformed_area`)
+  transforms an image's last pixel's own corner where 9.5 took its outer
+  corner. 9.6 changed its pivot (a percentage of `w - 1`) and pixel-centre
+  sampling with it, which suit turned and shrunk images, but an image enlarged
+  without turning ends a source pixel short of its far edge and nothing under
+  its last column and row is drawn (an 8 px picture stretched over 232 px drew
+  203). `cmake/lvgl_transform_fix.cmake` compiles a copy that takes the outer
+  corner on each axis an unturned image is enlarged along, and 9.6.0's corners
+  otherwise, beside the row walks (`muse_lvgl_fixes_target` swaps both copies
+  into a target: the firmware's LVGL component and the simulator's).
+  Configure stops unless the corners match once and the copy has its pinned
+  sha256. LVGL's master still has the last-pixel corners. **On an LVGL version
+  bump**, check whether the release fixed it (then drop the edit) or re-derive
+  the edit and the hash (`tests/test_lvgl_transform_fix.py` runs it on
+  `tests/vectors/lvgl/image_area_9.6.0.c`; the simulator's
+  `muse_image_transform` draws an enlarged, a turned and a shrunk image and
+  reads the frame back).
 - LVGL 9.6.0's `src/draw/lv_draw_buf.c` computes a draw buffer's size in 32
   bits and keeps its width, height and stride in 16-bit header fields
   unchecked, so a large enough shape (a transform layer for an object much
@@ -3378,7 +3623,7 @@ For app authoring and the guide to send Muse, see
   whether the release has the fix (then drop the file) or re-derive the edits
   and the hashes (`tests/test_lvgl_draw_buf_fix.py` runs them on
   `tests/vectors/lvgl/{draw_buf,snapshot,display}_9.6.0.c`).
-- Both LVGL fixes reach only `lvgl__lvgl`, the `lvgl/lvgl` component.
+- The LVGL fixes reach only `lvgl__lvgl`, the `lvgl/lvgl` component.
   `cmake/lvgl_component.cmake` (from `components/muse`, before it uses LVGL)
   stops a build with LVGL's sources at the top of, or one directory below, a
   component of any other name, alone or beside it (a tree at a registered
@@ -3757,6 +4002,41 @@ Where the ESP32 firmware adds to or departs from the common gadget behavior:
   line). Boards with no battery reading or no USB sense (StickC Plus2, AI
   Passport, S3-Touch-LCD-1.28, and those without `read_power`) hide the
   setting and time out normally.
+- **Stack-Chan's body 5 V** (`board_m5stack_stackchan.c` `body_power_on()`): the
+  body's 12 LEDs run on the CoreS3's 5 V bus (the SY7088 boost on AW9523 P1_7,
+  switched onto the M-Bus 5 V by P0_1). The BSP's AW9523 driver resets the
+  expander on first use with every output low and raises only the pins of
+  the features it is asked for, so the board switches the bus on itself at
+  boot, before the PY32: the boost, a 50 ms settle, eight short pulses of
+  the switch to precharge the body, then the switch closed, with the
+  AXP2101's DCDC under-voltage power-off (REG 23H bits 4:0) held off for
+  the switch-on and put back on after (to its power-on value, not the value
+  read; bits an interrupted switch-on or another firmware left clear go
+  back first, before anything else). The hold-off, the restore, the boost
+  and the switch's close and open are read back (REG 23H, and the AW9523's
+  own output latch for each pin), since a write that reports a failure may
+  still have landed; the pulses go straight to P0 on the board's own handle
+  with a short timeout and by their writes' status (a failed edge opens at
+  once), so the driver's copy holds the switch closed only from the close.
+  Pins are otherwise written through the driver's own register writer from
+  its copy of the outputs, never the other level, and every write but the
+  switch's closing one opens the switch. A failed roll-back or restore is
+  asked again for about a second (plus the writes' own timeouts), the
+  protection first. On ON or OFF the boot goes on as before (the LEDs dark
+  on OFF, and on a battery that is low or not yet read; no body answering
+  switches the bus off again, asked again the same way); on UNKNOWN (the
+  bus not confirmed off, the AXP2101 unreadable, or the protection not
+  confirmed on) nothing that boot drives the body, but the servos are told
+  to let go (the PY32 keeps an earlier boot's servo power across a CoreS3
+  restart). The protection is read and put back before the BSP's expander
+  reset (whose error check can stop the firmware). SAFE mode tells the
+  servos to let go first (UART only), then, before its backlight, switches
+  the bus off (the boost only once the switch reads open) and puts the
+  protection back, logging what it can't reach. The motion task darkens the
+  LEDs at idle's settle whether or not torque was on.
+  `tests/test_stackchan_body_power.py` runs it
+  against fake chips and a fake of the driver, with write and read faults
+  injected and lost writes taking their timeouts.
 
 ## Tests
 

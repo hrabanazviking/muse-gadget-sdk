@@ -393,6 +393,38 @@ def test_decoder_rejects_oversize_messages():
         MessageDecoder().feed(struct.pack("<I", 1 << 30))
 
 
+def test_decoder_returns_the_messages_before_a_bad_length_then_refuses():
+    decoder = MessageDecoder()
+    assert decoder.feed(encode_message({"a": 1}) + struct.pack("<I", 1 << 30) + encode_message({"b": 2})) == [{"a": 1}]
+    with pytest.raises(ValueError):
+        decoder.check()
+    with pytest.raises(ValueError):
+        decoder.feed(encode_message({"c": 3}))
+
+
+@pytest.mark.parametrize("event", ["link.unpaired", "node.unpaired"])
+def test_a_removal_followed_by_a_bad_frame_in_the_same_chunk_still_unpairs(event):
+    # The removal is complete before the length that breaks the control stream: it counts.
+    async def scenario():
+        session, vm, stop, task = await registered_session()
+        await vm.send_frame(ServiceFrame.body_chunk(vm.stream_id, BodyChunk(
+            data=encode_message({"type": "evt", "event": event}) + struct.pack("<I", 0xFFFFFFFF))))
+        assert await asyncio.wait_for(task, 2) is Outcome.UNPAIRED
+
+    asyncio.run(bounded_scenario(scenario()))
+
+
+def test_a_bad_frame_after_other_messages_still_ends_the_session():
+    async def scenario():
+        session, vm, stop, task = await registered_session()
+        await vm.send_frame(ServiceFrame.body_chunk(vm.stream_id, BodyChunk(
+            data=encode_message({"type": "evt", "event": "something.else"}) + struct.pack("<I", 0xFFFFFFFF))))
+        with pytest.raises(ValueError):
+            await asyncio.wait_for(task, 2)
+
+    asyncio.run(bounded_scenario(scenario()))
+
+
 def test_decoder_drops_messages_that_are_not_utf8():
     garbage = b'{"a":"\xff"}'
     data = struct.pack("<I", len(garbage)) + garbage + encode_message({"b": 2})
@@ -1560,3 +1592,107 @@ def test_the_websocket_upgrade_uses_the_filtered_tls_context(monkeypatch):
     assert asyncio.run(scenario()) == "ws"
     assert seen["ssl"] is context
     assert seen["url"].startswith("wss://gw.example/")
+
+
+def test_a_session_whose_pairing_is_gone_sends_neither_its_bearer_nor_a_handshake():
+    # Unpaired (or paired again) after the service read the pairing: the old owner's VM bearer never goes, and a
+    # pairing gone right after the upgrade gets no Noise handshake.
+    async def scenario():
+        connects = []
+        session, _ = make_session(lambda *a: {"ok": True}, connects, owner_guard=lambda: False)
+        with pytest.raises(ConnectionError):
+            await asyncio.wait_for(session.run(asyncio.Event()), 1)
+        assert connects == []
+
+        owned = [True]
+        session, vm = make_session(lambda *a: {"ok": True}, connects, owner_guard=lambda: owned[0])
+        upgrade = session._connect
+
+        async def connect(url, headers):
+            ws = await upgrade(url, headers)
+            owned[0] = False   # musegadget unpair, right then
+            return ws
+        session._connect = connect
+        with pytest.raises(ConnectionError):
+            await asyncio.wait_for(session.run(asyncio.Event()), 1)
+        sent = []
+        while not vm.ws._inbox.empty():
+            sent.append(vm.ws._inbox.get_nowait())
+        assert [frame for frame in sent if frame is not None] == []
+
+    asyncio.run(scenario())
+
+
+def test_a_pairing_gone_while_the_connection_opens_sends_no_upgrade(monkeypatch):
+    # Unpaired during the TCP/TLS setup, after the session's first check: the upgrade request, which carries the
+    # bearer, never goes.
+    from websockets.asyncio.server import serve
+
+    from musegadget import link_client
+
+    async def scenario():
+        requests = []
+
+        def record(connection, request):
+            requests.append(dict(request.headers))
+
+        async with serve(lambda ws: ws.wait_closed(), "127.0.0.1", 0, process_request=record) as server:
+            port = server.sockets[0].getsockname()[1]
+            checks = []
+            session = LinkSession(noise_host="gw.example", vm_id="vm", vm_auth_token="old-owner-bearer",
+                                  device=DEVICE, run_command=lambda *a: {"ok": True},
+                                  owner_guard=lambda: checks.append(1) or len(checks) == 1)
+            session._url = f"ws://127.0.0.1:{port}/v1/noise?vm_id=vm"
+            monkeypatch.setattr(link_client.tls, "client_context", lambda: None)
+            with pytest.raises(ConnectionError):
+                await asyncio.wait_for(session.run(asyncio.Event()), 5)
+            await asyncio.sleep(0.1)
+        assert requests == []
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("status, outcome", [
+    (502, Outcome.UNREACHABLE), (503, Outcome.UNREACHABLE), (504, Outcome.UNREACHABLE),
+    (401, Outcome.AUTH_REJECTED), (403, Outcome.FORBIDDEN),
+])
+def test_a_refused_upgrade_says_whether_the_vm_could_be_reached(monkeypatch, status, outcome):
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
+
+    from musegadget import link_client
+
+    async def connect(url, **options):
+        raise InvalidStatus(Response(status, "", Headers()))
+
+    monkeypatch.setattr(link_client, "_connect_within_origin", lambda: connect)
+
+    async def scenario():
+        session = LinkSession(noise_host="gw.example", vm_id="vm", vm_auth_token="tok",
+                              device=DEVICE, run_command=lambda *args: {"ok": True, "payload": {}})
+        return await session.run(asyncio.Event())
+
+    assert asyncio.run(scenario()) is outcome
+
+
+def test_another_refused_upgrade_still_fails_the_session(monkeypatch):
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
+
+    from musegadget import link_client
+
+    for status in (404, 500, 501, 505):   # another 5xx is the edge's own trouble: no wake fixes it
+        async def connect(url, status=status, **options):
+            raise InvalidStatus(Response(status, "", Headers()))
+
+        monkeypatch.setattr(link_client, "_connect_within_origin", lambda connect=connect: connect)
+
+        async def scenario():
+            session = LinkSession(noise_host="gw.example", vm_id="vm", vm_auth_token="tok",
+                                  device=DEVICE, run_command=lambda *args: {"ok": True, "payload": {}})
+            return await session.run(asyncio.Event())
+
+        with pytest.raises(InvalidStatus):
+            asyncio.run(scenario())

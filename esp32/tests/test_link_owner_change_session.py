@@ -101,6 +101,7 @@ extern "C" const char *noise_running_session(void) { return s_task ? running : "
 
 APP = r"""
 #include <assert.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -125,6 +126,7 @@ typedef struct { int unused; } device_key_binding_t;
 typedef struct wifi_known_list wifi_known_list_t;
 static void wifi_known_drop(wifi_known_list_t *l) { (void)l; }
 static void commit_setup_wifi(wifi_known_list_t **before, bool checked) { wifi_known_drop(*before); *before = NULL; (void)checked; }
+static atomic_bool s_setup_credentials_on_trial;   /* the setup's own credentials, until its commit */
 
 /* noise_control.cpp's, from the other unit. */
 bool noise_ctrl_connect(const char *vm_id, const char *auth_token, const char *network_ssid);
@@ -214,7 +216,9 @@ static void session_tokens_release(void) {}
 static void ble_server_send_pairing_status(const char *s, uint32_t g) { (void)s; (void)g; }
 static void stop_setup_ble(const char *why) { (void)why; }
 static bool owner_data_restart_owed(void) { return false; }
-static void owner_data_sweep_before_answer(void) {}
+static bool owner_data_sweep_before_answer(void) { return true; }
+/* app.c's sweep before auth_ok and its failure path (test_link_gadget_setup.py runs it): no owner change here. */
+static bool sweep_before_answer(uint32_t g) { (void)g; return !owner_data_restart_owed() || owner_data_sweep_before_answer(); }
 static void vTaskDelay(int ticks) { (void)ticks; }
 static void restart_after_setup_reset(void) {}
 
@@ -273,6 +277,7 @@ static void wifi_commit(bool reprovisioning, uint32_t session_generation) {
     bool joined = true;
     bool vm_checked = false;
 @WIFI_COMMIT@
+done:   /* the path's own exit (on_provision) */
     (void)wifi_before;
     (void)joined;
 }
